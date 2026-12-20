@@ -1,6 +1,7 @@
 # Copyright (c) 2026, Md Omar Faruk and contributors
 # For license information, please see license.txt
 
+import hashlib
 import json
 import time
 
@@ -66,24 +67,63 @@ def get_fcm_config() -> dict:
 	return {"config": config, "vapid_public_key": settings.fcm_vapid_public_key}
 
 
-@frappe.whitelist()
+def _session_key() -> str:
+	"""Names the login that registered a device, without storing the session id itself."""
+	return hashlib.sha256((frappe.session.sid or "").encode()).hexdigest()
+
+
+@frappe.whitelist(methods=["POST"])  # a link must never move a device
 def subscribe(fcm_token: str) -> dict:
-	"""Registers the current user's FCM token so they can receive push notifications."""
+	"""Registers the browser's FCM token for the current user.
+
+	Every page load calls this. A browser has one token whoever is logged in, so a device belongs to
+	the last person who logged in on it: it is taken from anyone else, or their notifications would
+	show to the wrong person. Not while an administrator acts as another user: the device stays theirs.
+	"""
 	if not fcm_token:
 		frappe.throw(_("fcm_token is required"))
 
 	user = frappe.session.user
-	if frappe.db.exists("FCM User Token", {"user": user, "fcm_token": fcm_token}):
-		return {"success": True, "message": "Already subscribed"}
+	if user == "Guest":
+		frappe.throw(_("Please log in."), frappe.PermissionError)
+	if (frappe.session.data or {}).get("impersonated_by"):
+		return {"success": False, "message": "Not while acting as another user"}
 
-	frappe.get_doc({"doctype": "FCM User Token", "user": user, "fcm_token": fcm_token}).insert(
-		ignore_permissions=True
-	)
+	session_key, mine = _session_key(), None
+	for row in frappe.get_all(
+		"FCM User Token", filters={"fcm_token": fcm_token}, fields=["name", "user", "session_key"]
+	):
+		if row.user == user and not mine:
+			mine = row
+		else:
+			frappe.db.delete("FCM User Token", {"name": row.name})
+	if mine:
+		if mine.session_key != session_key:
+			frappe.db.set_value("FCM User Token", mine.name, "session_key", session_key)
+	else:
+		frappe.get_doc(
+			{
+				"doctype": "FCM User Token",
+				"user": user,
+				"fcm_token": fcm_token,
+				"session_key": session_key,
+			}
+		).insert(ignore_permissions=True)
 	frappe.db.commit()  # nosemgrep
-	return {"success": True, "message": "Subscribed"}
+	return {"success": True, "message": "Already subscribed" if mine else "Subscribed"}
 
 
-@frappe.whitelist()
+def forget_device(login_manager=None) -> None:
+	"""Hook on_logout: the device the person logs out of gets no more of their notifications.
+	A session that only expired keeps its device. Never stops the logout."""
+	try:
+		if frappe.session.user != "Guest" and frappe.session.sid:
+			frappe.db.delete("FCM User Token", {"user": frappe.session.user, "session_key": _session_key()})
+	except Exception:
+		frappe.log_error(title="PWA FCM: device not removed at logout")
+
+
+@frappe.whitelist(methods=["POST"])
 def unsubscribe(fcm_token: str) -> dict:
 	"""Removes the current user's FCM token."""
 	if not fcm_token:

@@ -57,6 +57,8 @@ Visit **Service Worker** doctype to:
 
 Every logged-in desk user gets a browser push notification whenever a `Notification Log` entry is created for them (mentions, assignments, shares, energy points, alerts) — no changes needed on the Frappe/ERPNext side, this hooks into the core `Notification Log` doctype. Nothing for end users to click or configure: it enables itself silently on their next desk login, once an admin has set it up (below).
 
+A device belongs to the last person who logged in on it, and logging out removes it. For single-page apps outside the Desk, load `pwa_push.bundle.js` on their page with `window.pwa_push_state` set (see the top of that file).
+
 #### A. Admin setup (one-time, per site)
 
 1. Log in to your site's Desk as a System Manager (e.g. `Administrator`).
