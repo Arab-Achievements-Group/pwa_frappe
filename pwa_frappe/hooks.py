@@ -249,3 +249,6 @@ doc_events = {
 # default_log_clearing_doctypes = {
 # 	"Logging DocType Name": 30  # days to retain logs
 # }
+
+# The device a person logs out of gets no more of their notifications
+on_logout = "pwa_frappe.fcm.forget_device"

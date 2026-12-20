@@ -43,9 +43,10 @@ self.addEventListener('activate', function (event) {
                     return caches.delete(key);
                 }
             }));
-        }).then(function () {
-            return self.clients.claim();
         })
+        // No clients.claim(): app pages with their own worker (Raven) take a new controller for an
+        // update of themselves and ask the person to refresh. Push works without it; caching starts
+        // with the next page.
     );
 });
 
